@@ -1,0 +1,11 @@
+/build/
+/build-*/
+/dist/
+/Projects/Crystal Bowl Modeling/build*/
+/Projects/Crystal Bowl Modeling/素材/
+.vs/
+CMakeUserPresets.json
+__pycache__/
+*.py[cod]
+Thumbs.db
+.DS_Store

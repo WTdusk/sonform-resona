@@ -11,19 +11,44 @@
 namespace crystal::ui {
 class BowlStage final : public juce::Component, public juce::SettableTooltipClient {
 public:
-    BowlStage(SeriesLook& theme, juce::MidiKeyboardState& state) : look(theme), keyboard(state)
+    BowlStage(SeriesLook& theme, juce::MidiKeyboardState& state, std::atomic<float>& rubModOut)
+        : look(theme), keyboard(state), rubMod(rubModOut)
     {
         setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
     ~BowlStage() override { release(); }
 
-    void setLevel(float peak)
+    void setLevel(float peak, float deltaOrbit)
     {
+        bool dirty = false;
         if (level != peak) {
             level = peak;
+            dirty = true;
+        }
+        if (peak > 0.002f && deltaOrbit != 0.f) {
+            orbitPhase += deltaOrbit;
+            if (orbitPhase >= juce::MathConstants<float>::twoPi)
+                orbitPhase -= juce::MathConstants<float>::twoPi;
+            dirty = true;
+        }
+        if (held && rubIntensity > 0.f) {
+            rubIntensity = std::max(0.f, rubIntensity * 0.90f);
+            rubMod.store(rubIntensity, std::memory_order_relaxed);
+        }
+        if (dirty)
+            repaint();
+    }
+
+    void setAuditionNote(int midiNote)
+    {
+        const int clamped = std::clamp(midiNote, 24, 96);
+        if (clamped != auditionNote) {
+            auditionNote = clamped;
             repaint();
         }
     }
+
+    int currentAuditionNote() const noexcept { return auditionNote; }
 
     void paint(juce::Graphics& g) override
     {
@@ -59,12 +84,12 @@ public:
         g.drawEllipse(rim, 1.6f);
         g.drawEllipse(rim.reduced(7.f, 4.f), .7f);
 
-        // Stable sand positions converge on an illustrative nodal pattern as the output rises.
+        // Stable sand positions converge on a gently rotating nodal pattern as output rises.
         juce::Random grains(602);
         for (int i = 0; i < 450; ++i) {
             const auto angle = grains.nextFloat() * juce::MathConstants<float>::twoPi;
             const auto radius = std::sqrt(grains.nextFloat());
-            const auto ring = .63f + .23f * std::cos(4.f * angle);
+            const auto ring = .63f + .23f * std::cos(4.f * (angle - orbitPhase));
             const auto r = radius + (ring - radius) * energy * .85f;
             g.setColour(look.dim.interpolatedWith(look.accent, energy).withAlpha(.24f + grains.nextFloat() * .37f));
             g.fillEllipse(cx + std::cos(angle) * r * 115.f, cy + std::sin(angle) * r * 37.f, 1.2f, 1.2f);
@@ -72,7 +97,8 @@ public:
 
         g.setColour(look.dim);
         g.setFont(juce::FontOptions(12.f));
-        g.drawText("C4", 240, 222, 50, 22, juce::Justification::centred);
+        const auto noteName = juce::MidiMessage::getMidiNoteName(auditionNote, true, true, 4);
+        g.drawText(noteName, 240, 222, 50, 22, juce::Justification::centred);
     }
 
     bool hitTest(int x, int y) override
@@ -86,8 +112,22 @@ public:
         if (!event.mods.isLeftButtonDown() || held)
             return;
         held = true;
-        keyboard.noteOn(16, 60, .75f);
+        activeNote = auditionNote;
+        lastDragPos = event.position;
+        rubIntensity = 0.f;
+        rubMod.store(0.f, std::memory_order_relaxed);
+        keyboard.noteOn(16, activeNote, .75f);
         repaint();
+    }
+    void mouseDrag(const juce::MouseEvent& event) override
+    {
+        if (!held)
+            return;
+        const float dist = event.position.getDistanceFrom(lastDragPos);
+        lastDragPos = event.position;
+        const float speed = std::clamp(dist / 22.f, 0.f, 1.f);
+        rubIntensity = std::clamp(rubIntensity * 0.72f + speed * 0.45f, 0.f, 1.f);
+        rubMod.store(rubIntensity, std::memory_order_relaxed);
     }
     void mouseUp(const juce::MouseEvent&) override { release(); repaint(); }
     void mouseEnter(const juce::MouseEvent&) override { repaint(); }
@@ -99,13 +139,21 @@ private:
     {
         if (held) {
             held = false;
-            keyboard.noteOff(16, 60, 0.f);
+            rubIntensity = 0.f;
+            rubMod.store(0.f, std::memory_order_relaxed);
+            keyboard.noteOff(16, activeNote, 0.f);
         }
     }
 
     SeriesLook& look;
     juce::MidiKeyboardState& keyboard;
+    std::atomic<float>& rubMod;
     float level = 0.f;
+    float orbitPhase = 0.f;
+    float rubIntensity = 0.f;
+    int auditionNote = 60;
+    int activeNote = 60;
+    juce::Point<float> lastDragPos{};
     bool held = false;
 };
 
@@ -174,8 +222,9 @@ public:
 
     ResonaEditor(juce::AudioProcessor& processor, State& state,
                  juce::MidiKeyboardState& keyboard, std::atomic<float>& output,
+                 std::atomic<int>& activeNote, std::atomic<float>& uiRubMod,
                  std::function<float()> readReduction, std::function<void()> clearFx)
-        : AudioProcessorEditor(processor), stage(look, keyboard),
+        : AudioProcessorEditor(processor), stage(look, keyboard, uiRubMod),
           brightness(state, {"brightness", "Excitation brightness", 0, 1, .5f, 1, ""}, look),
           decay(state, {"decay", "Decay", .35f, 2, 1, 1, "x"}, look),
           damping(state, {"damping", "Damp", 0, 1, 0, 1, ""}, look),
@@ -183,14 +232,14 @@ public:
           delaySend(state, "delaySend", look, true), reverbSend(state, "reverbSend", look, true),
           envPower("Envelope", look), delayPower("Delay", look), reverbPower("Reverb", look),
           effectsPanel(state, look), keys(keyboard),
-          meterSource(output), parameters(state),
+          meterSource(output), lastNoteSource(activeNote), parameters(state),
           articulationChoice(*state.getParameter("articulation"), [this](float value) {
               const auto row = value >= .5f ? 1 : 0;
               articulation.setSelectedId(row + 1, juce::dontSendNotification);
               const juce::ScopedValueSetter<bool> updating(syncing, true);
               arts.selectRow(row);
               keys.setArticulation(row);
-              stage.setTooltip(row == 1 ? "Hold to rub C4" : "Click to strike C4");
+              updateStageTooltip(row == 1);
           }, nullptr)
     {
         look.theme(false);
@@ -441,17 +490,32 @@ private:
         detail.setText("Crystal Bowls  |  View: " + first + " - " + last + "  |  " + audio, juce::dontSendNotification);
     }
 
+    void updateStageTooltip(bool isRub)
+    {
+        const auto name = juce::MidiMessage::getMidiNoteName(stage.currentAuditionNote(), true, true, 4);
+        stage.setTooltip(isRub ? ("Hold or drag rim to rub " + name) : ("Click to strike " + name));
+    }
+
     void timerCallback() override
     {
         if (maximisedState)
             maximiseButton.setRestoring(maximisedState());
         updateDetail();
+        const int latest = lastNoteSource.load(std::memory_order_relaxed);
+        if (latest != stage.currentAuditionNote()) {
+            stage.setAuditionNote(latest);
+            updateStageTooltip(parameters.getRawParameterValue("articulation")->load() > .5f);
+        }
         auto next = std::max(meterSource.exchange(0.f, std::memory_order_relaxed), peak * .86f);
         if (next < .0001f) next = 0.f;
-        if (next != peak) {
+        const bool isRub = parameters.getRawParameterValue("articulation")->load() > .5f;
+        const float deltaOrbit = isRub ? 0.045f : 0.015f;
+        if (next != peak || next > 0.002f) {
             peak = next;
-            stage.setLevel(peak);
+            stage.setLevel(peak, deltaOrbit);
             repaint(juce::Rectangle<float>(797, 34, 180, 5).transformedBy(designTransform()).getSmallestIntegerContainer());
+        } else {
+            stage.setLevel(0.f, 0.f);
         }
         const auto enabled = [this](const char* id) { return parameters.getRawParameterValue(id)->load() > .5f; };
         decay.setEnabled(enabled("envEnabled"));
@@ -481,6 +545,7 @@ private:
     std::function<bool()> maximisedState;
     bool standaloneChrome = false;
     std::atomic<float>& meterSource;
+    std::atomic<int>& lastNoteSource;
     State& parameters;
     float peak = 0.f;
     double displayedRate = -1.;

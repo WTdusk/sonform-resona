@@ -4,13 +4,13 @@
 
 SONFORM Resona 是 WTdusk 开发的水晶颂钵物理建模音源。它实时合成钵体的共振，既能演奏清晰的敲击音，也能用持续摩擦奏法让共鸣慢慢浮现。
 
-**Windows x64 · VST3 与独立版 · v0.1.0**
+**Windows x64 · VST3 与独立版 · v0.2.0**
 
-[下载 0.1.0 安装包](https://github.com/WTdusk/sonform-resona/releases/tag/v0.1.0)
+[下载 0.2.0 安装包](https://github.com/WTdusk/sonform-resona/releases/tag/v0.2.0)
 
 ## 实机演示
 
-![SONFORM Resona 0.1.0 主界面，左侧为激励设置，中央为可演奏的钵体，右侧为音色与效果，底部为 MIDI 键盘](docs/images/resona-interface.png)
+![SONFORM Resona 0.2.0 主界面，左侧为激励设置，中央为可演奏的钵体，右侧为音色与效果，底部为 MIDI 键盘](docs/images/resona-interface.png)
 
 <details>
 <summary>效果器面板与独立版截图</summary>

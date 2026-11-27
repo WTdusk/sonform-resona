@@ -145,6 +145,55 @@ int main()
 
     options.rub = false;
     engine.setSettings(options);
+    // Verify Stereo Width creates real stereo spread on C4 Strike (not only B4).
+    engine.reset();
+    options.width = 1.0;
+    engine.setSettings(options);
+    engine.noteOn(1, 60, .85);
+    double sideEnergy = 0.0;
+    for (int i = 0; i < int(rate * .5); ++i) {
+        const auto frame = engine.tick();
+        const double diff = frame[0] - frame[1];
+        sideEnergy += diff * diff;
+    }
+    check(std::sqrt(sideEnergy / (rate * .5)) > 0.004, "Strike stereo width did not spread C4");
+
+    // Verify Pitch Bend shifts resonant frequency accurately.
+    engine.reset();
+    engine.noteOn(1, 60, .9);
+    engine.pitchBend(1, 2.0);
+    const double bentD = 440.0 * std::exp2(-7.0 / 12.0);
+    check(spectrum(engine, bentD, equalC, 1.5) > 8.0, "Pitch bend did not shift strike pitch");
+
+    // Verify Strike-to-Rub energy continuity starts louder than cold Rub.
+    options.rub = true;
+    engine.setSettings(options);
+    engine.reset();
+    engine.noteOn(1, 60, .9);
+    const double coldRub = rms(engine, .12);
+    options.rub = false;
+    engine.setSettings(options);
+    engine.reset();
+    engine.noteOn(1, 60, .9);
+    rms(engine, .15);
+    options.rub = true;
+    engine.setSettings(options);
+    engine.noteOn(1, 60, .9);
+    const double warmRub = rms(engine, .12);
+    check(warmRub > coldRub * 3.0, "Strike-to-Rub did not inherit ringing bowl energy");
+
+    // Verify Mod Wheel / Aftertouch expression increases held Rub intensity.
+    engine.reset();
+    engine.noteOn(1, 60, .8);
+    rms(engine, 5.0);
+    const double baseRub = rms(engine, .5);
+    engine.modWheel(1, 1.0);
+    rms(engine, 4.0);
+    const double swelledRub = rms(engine, .5);
+    check(swelledRub > baseRub * 1.15, "Mod wheel did not swell held rub");
+
+    options.rub = false;
+    engine.setSettings(options);
     for (const double sampleRate : {44100.0, 48000.0, 96000.0}) {
         engine.prepare(sampleRate);
         for (int note = 36; note < 85; ++note)

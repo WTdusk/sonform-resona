@@ -4,13 +4,13 @@
 
 SONFORM Resona is a physically modeled crystal singing bowl instrument by WTdusk. It synthesizes the bowl’s resonances in real time, from a short strike to a sustained rub that gradually brings out the overtones.
 
-**Windows x64 · VST3 and standalone · v0.1.0**
+**Windows x64 · VST3 and standalone · v0.2.0**
 
-[Download the 0.1.0 installer](https://github.com/WTdusk/sonform-resona/releases/tag/v0.1.0)
+[Download the 0.2.0 installer](https://github.com/WTdusk/sonform-resona/releases/tag/v0.2.0)
 
 ## Screenshots
 
-![SONFORM Resona 0.1.0 showing the excitation panel, playable bowl, sound controls, and MIDI keyboard](docs/images/resona-interface.png)
+![SONFORM Resona 0.2.0 showing the excitation panel, playable bowl, sound controls, and MIDI keyboard](docs/images/resona-interface.png)
 
 <details>
 <summary>Effects panel and standalone window</summary>

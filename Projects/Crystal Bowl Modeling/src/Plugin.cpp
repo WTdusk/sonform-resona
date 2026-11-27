@@ -37,6 +37,7 @@ public:
         keyboard.reset();
         pendingSwitch.store(0);
         outputPeak.store(0.f, std::memory_order_relaxed);
+        uiRubMod.store(0.f, std::memory_order_relaxed);
         applySettings();
         engine.prepare(rate);
         effects.prepare(rate);
@@ -48,11 +49,13 @@ public:
         engine.reset();
         effects.reset();
         outputPeak.store(0.f, std::memory_order_relaxed);
+        uiRubMod.store(0.f, std::memory_order_relaxed);
     }
     void processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override
     {
         juce::ScopedNoDenormals noDenormals;
         applySettings();
+        engine.modWheel(16, static_cast<double>(uiRubMod.load(std::memory_order_relaxed)));
         double bpm = 120.;
         if (auto* head = getPlayHead())
             if (auto position = head->getPosition())
@@ -86,7 +89,7 @@ public:
             if (event.samplePosition >= audio.getNumSamples())
                 break;
             renderUntil(event.samplePosition);
-            if (event.numBytes != 3) continue;
+            if (event.numBytes < 2 || event.numBytes > 3) continue;
             const auto message = event.getMessage();
             const int channel = message.getChannel();
             if (message.isNoteOnOrOff()) {
@@ -101,16 +104,30 @@ public:
                     continue;
                 }
             }
-            if (message.isNoteOn())
+            if (message.isNoteOn()) {
+                lastNote.store(message.getNoteNumber(), std::memory_order_relaxed);
                 engine.noteOn(channel, message.getNoteNumber(), message.getFloatVelocity());
-            else if (message.isNoteOff())
+            } else if (message.isNoteOff()) {
                 engine.noteOff(channel, message.getNoteNumber());
-            else if (message.isSustainPedalOn() || message.isSustainPedalOff())
-                engine.sustain(channel, message.isSustainPedalOn());
-            else if (message.isAllNotesOff() || message.isAllSoundOff()) {
-                engine.allNotesOff(channel, message.isAllSoundOff());
-                if (message.isAllSoundOff())
-                    effects.reset();
+            } else if (message.isPitchWheel()) {
+                const double normalized = (message.getPitchWheelValue() - 8192) / (message.getPitchWheelValue() < 8192 ? 8192.0 : 8191.0);
+                engine.pitchBend(channel, normalized * 2.0);
+            } else if (message.isChannelPressure()) {
+                engine.aftertouch(channel, message.getChannelPressureValue() / 127.0);
+            } else if (message.isController()) {
+                const int cc = message.getControllerNumber();
+                const double norm = message.getControllerValue() / 127.0;
+                if (message.isSustainPedalOn() || message.isSustainPedalOff())
+                    engine.sustain(channel, message.isSustainPedalOn());
+                else if (cc == 1)
+                    engine.modWheel(channel, norm);
+                else if (cc == 11)
+                    engine.expression(channel, norm);
+                else if (message.isAllNotesOff() || message.isAllSoundOff()) {
+                    engine.allNotesOff(channel, message.isAllSoundOff());
+                    if (message.isAllSoundOff())
+                        effects.reset();
+                }
             }
         }
         renderUntil(audio.getNumSamples());
@@ -149,6 +166,8 @@ private:
     StudioEffects effects;
     std::atomic<bool> resetFx{false};
     std::atomic<float> outputPeak{0.f};
+    std::atomic<int> lastNote{60};
+    std::atomic<float> uiRubMod{0.f};
     std::atomic<unsigned> pendingSwitch{0};
     unsigned switchSerial = 0;
 
@@ -230,7 +249,7 @@ private:
 
 juce::AudioProcessorEditor* Processor::createEditor()
 {
-    return new crystal::ui::ResonaEditor(*this, parameters, keyboard, outputPeak,
+    return new crystal::ui::ResonaEditor(*this, parameters, keyboard, outputPeak, lastNote, uiRubMod,
         [this] { return effects.gainReduction(); },
         [this] { resetFx.store(true, std::memory_order_relaxed); });
 }

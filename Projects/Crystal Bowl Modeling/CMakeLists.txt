@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(CrystalBowl VERSION 0.1.0 LANGUAGES C CXX)
+project(CrystalBowl VERSION 0.2.0 LANGUAGES C CXX)
 
 add_library(CrystalBowlDSP STATIC src/BowlEngine.cpp)
 target_compile_features(CrystalBowlDSP PUBLIC cxx_std_17)
@@ -15,7 +15,7 @@ if(CRYSTAL_BOWL_PLUGIN)
     add_subdirectory("${JUCE_DIR}" juce EXCLUDE_FROM_ALL)
     add_subdirectory("../../shared" sonform_shared EXCLUDE_FROM_ALL)
     juce_add_plugin(CrystalBowl
-        COMPANY_NAME "SONFORM"
+        COMPANY_NAME "WTdusk"
         BUNDLE_ID "com.sonform.crystalbowl"
         PLUGIN_MANUFACTURER_CODE Hpmd
         PLUGIN_CODE Crbw

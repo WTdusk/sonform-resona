@@ -151,5 +151,3 @@ begin
   if WizardIsComponentSelected('standalone') then
     SetPreviousData(PreviousDataKey, 'StandalonePath', StandalonePath(''));
 end;
-
-

@@ -103,6 +103,25 @@ int main(int argc, char** argv)
         require(keyswitchBlock(0, 13, true) == rub && keyswitchBlock(1, 12, true) == strike,
                 "Keyswitch must select the technique for the next note in the same block");
 
+        // Verify Pitch Bend and 2-byte Channel Pressure MIDI events are processed cleanly.
+        {
+            set("articulation", 1.f);
+            plugin->prepareToPlay(48000., 512);
+            juce::AudioBuffer<float> audio(2, 512);
+            juce::MidiBuffer midi;
+            midi.addEvent(juce::MidiMessage::noteOn(1, 60, .8f), 0);
+            midi.addEvent(juce::MidiMessage::pitchWheel(1, 16383), 16);
+            midi.addEvent(juce::MidiMessage::channelPressureChange(1, 110), 32);
+            midi.addEvent(juce::MidiMessage::controllerEvent(1, 1, 96), 48);
+            midi.addEvent(juce::MidiMessage::controllerEvent(1, 11, 120), 64);
+            plugin->processBlock(audio, midi);
+            double energy = 0.0;
+            for (int i = 0; i < audio.getNumSamples(); ++i)
+                energy += double(audio.getSample(0, i)) * double(audio.getSample(0, i));
+            require(std::isfinite(energy) && energy > 0.0, "MIDI expression block failed to render");
+            set("articulation", 0.f);
+        }
+
         juce::ValueTree oldPreset("CrystalBowlState");
         juce::ValueTree gain("PARAM");
         gain.setProperty("id", "gain", nullptr);
